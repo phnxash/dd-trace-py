@@ -1,0 +1,30 @@
+name: tmp-lint
+on:
+  push:
+    branches: [tmp/lint]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SRC: ddtrace/contrib/trace_utils.py ddtrace/debugging/_function/discovery.py ddtrace/internal/ci_visibility/git_client.py ddtrace/internal/core/__init__.py ddtrace/internal/flare/flare.py
+      TESTS: tests/internal/test_context_events_api.py tests/internal/test_tracer_flare.py tests/tracer/test_trace_utils.py tests/debugging/function/test_discovery.py tests/ci_visibility/test_ci_visibility.py
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install uv
+      - name: Their other checks on the changed files
+        run: |
+          status=0
+          check() { echo "=== $*"; if scripts/lint "$@"; then echo "LINT pass $1"; else echo "LINT fail $1"; status=1; fi; }
+          check format_check $SRC $TESTS
+          check ruff check $SRC $TESTS
+          check spelling $SRC $TESTS releasenotes/notes/fix-error-message-placeholders-*.yaml
+          check security $SRC
+          check error-log-check
+          check sg $SRC $TESTS
+          exit $status
