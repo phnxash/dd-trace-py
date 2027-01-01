@@ -1,0 +1,59 @@
+name: tmp-check
+on:
+  push:
+    branches: [tmp/check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      BASE: a8d292a010ff812741066415097e3c81af9d2de9
+      SRC: ddtrace/contrib/trace_utils.py ddtrace/debugging/_function/discovery.py ddtrace/internal/ci_visibility/git_client.py ddtrace/internal/core/__init__.py ddtrace/internal/flare/flare.py
+      TESTS: tests/internal/test_context_events_api.py tests/internal/test_tracer_flare.py tests/tracer/test_trace_utils.py tests/debugging/function/test_discovery.py tests/ci_visibility/test_ci_visibility.py
+      K: unknown_attribute or unsupported_type or names_the_exitcode or overwrite_attempt or names_empty_flare
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Style and types (their scripts)
+        continue-on-error: true
+        run: |
+          scripts/lint format_check $SRC $TESTS
+          scripts/lint ruff $SRC $TESTS
+          scripts/lint typing $SRC
+      - name: Pick test environments
+        run: |
+          scripts/run-tests --list $TESTS > list.json
+          python3 - <<'PY' | tee picks.txt
+          import json
+          text = open('list.json').read()
+          data = json.loads(text[text.index('{'):])
+          def ver(v): return tuple(int(x) for x in v['python_version'].split('.')[:2])
+          for suite in data['suites']:
+              ok = [v for v in suite['venvs'] if ver(v) <= (3, 13)]
+              if ok:
+                  print(suite['name'], max(ok, key=ver)['hash'])
+          PY
+      - name: Tests with the fix
+        continue-on-error: true
+        run: |
+          status=0
+          while read -r name hash; do
+            echo "=== SUITE $name $hash"
+            if scripts/run-tests --venv "$hash" -- -k "$K" < /dev/null; then echo "RESULT pass $name"; else echo "RESULT fail $name"; status=1; fi
+          done < picks.txt
+          exit $status
+      - name: New tests without the fix (should fail)
+        run: |
+          git fetch -q --depth 1 origin "$BASE"
+          git checkout "$BASE" -- $SRC
+          git diff --stat HEAD -- ddtrace
+          while read -r name hash; do
+            echo "=== SUITE $name $hash"
+            if scripts/run-tests --venv "$hash" -- -k "$K" < /dev/null; then echo "WITHOUTFIX pass $name"; else echo "WITHOUTFIX fail $name"; fi
+          done < picks.txt
