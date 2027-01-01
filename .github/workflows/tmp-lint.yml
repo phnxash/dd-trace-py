@@ -21,6 +21,7 @@ jobs:
         run: |
           status=0
           check() { echo "=== $*"; if scripts/lint "$@"; then echo "LINT pass $1"; else echo "LINT fail $1"; status=1; fi; }
+          check typing $SRC
           check format_check $SRC $TESTS
           check ruff check $SRC $TESTS
           check spelling $SRC $TESTS releasenotes/notes/fix-error-message-placeholders-*.yaml
